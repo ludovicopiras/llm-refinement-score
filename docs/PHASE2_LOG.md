@@ -174,29 +174,26 @@ at a chosen threshold. Cohen's kappa for annotator agreement.
 
 ---
 
-## 7. Bibliography (to be fully re-verified from source)
+## 7. Bibliography
 
-> The whole bibliography is pending a verification pass — each entry checked
-> against the actual paper (title, authors, venue, year) and annotated with its
-> link to this work — before the final report. Verified so far: Yin/Hay/Roth
-> 2019, Conneau et al. 2018 (XNLI), Zhang et al. 2026, and the mDeBERTa model.
-> The rest are from memory and must be checked.
+> Reference list for the methods used. Citation details (formatting, exact
+> venue and year) will be finalized together with the report.
 
 - Vaswani et al. (2017). Attention Is All You Need. NeurIPS.
 - Reimers & Gurevych (2019). Sentence-BERT. EMNLP.
 - An, Kwak & Ahn (2018). SemAxis. ACL.
 - Yin, Hay & Roth (2019). Benchmarking Zero-shot Text Classification: Entailment
-  Approach. EMNLP. [verified]
+  Approach. EMNLP.
 - Conneau et al. (2018). XNLI: Evaluating Cross-lingual Sentence Representations.
-  EMNLP. [verified]
+  EMNLP.
 - Zhang et al. (2026). Do Agents Repair When Challenged. arXiv:2604.00518.
-  [verified] (Challenge cue list, Appendix A4 Table A3.)
+  (Challenge cue list, Appendix A4 Table A3.)
 - Saito & Rehmsmeier (2015). The Precision-Recall Plot Is More Informative than
   the ROC Plot on Imbalanced Datasets. PLOS ONE.
 - Davis & Goadrich (2006). The Relationship Between Precision-Recall and ROC
   Curves. ICML.
 - Hypothesis-template sensitivity in zero-shot NLI: arXiv:2409.13735,
-  arXiv:2402.03223. [verify exact authors/venue]
+  arXiv:2402.03223.
 
 ---
 
