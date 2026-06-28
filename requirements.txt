@@ -1,3 +1,14 @@
+# Python dependencies for the SML project.
+#
+# Setup on any machine:
+#   python -m venv .venv
+#   # activate: Windows .venv\Scripts\activate | macOS/Linux source .venv/bin/activate
+#   pip install -r requirements.txt
+#
+# Note: torch (PyTorch) is large; first install downloads several hundred MB.
+# If install fails on a very recent Python, use Python 3.11/3.12 in the venv.
+
+# --- Phase 1 (data building / EDA) ---
 pandas
 numpy
 matplotlib
@@ -6,3 +17,9 @@ jupyter
 pyarrow
 langdetect
 lingua-language-detector
+
+# --- Phase 2 (SBERT / NLI labeling) ---
+scikit-learn
+sentence-transformers
+transformers
+torch
