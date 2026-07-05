@@ -68,7 +68,9 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 # --- Config ---
 DATA_PATH = "data/processed/dataset_full.parquet"
-GOLD_PATH = "data/processed/gold_set_annotated.csv"
+# Seeds come from the combined collaborator gold (tommaso/ludovico/valerio),
+# produced by merge_gold_fresh.py.
+GOLD_PATH = "data/processed/gold_fresh.csv"
 AXIS_OUT = "data/processed/sbert_axis_scores.parquet"
 SIGNALS_OUT = "data/processed/sbert_signals.parquet"
 
@@ -173,11 +175,13 @@ def main():
     gold_text = gold.merge(full[["conversation_id", "u2_text"]],
                            on="conversation_id", how="left")
 
-    # Real-data seeds (shared by all seed sets).
+    # Real-data seeds (shared by all seed sets). The collaborator gold uses the
+    # 4-category schema, so the non-refinement pole uses 'chiudi_o_nuovo'.
     refine_data = pick_data_seeds(gold_text, "correggi")
-    nonref_data = pick_data_seeds(gold_text, "nuovo")
+    nonref_data = pick_data_seeds(gold_text, "chiudi_o_nuovo")
     nonref_seeds = NONREFINE_SEEDS + nonref_data
-    print(f"Real-data seeds: {len(refine_data)} correggi + {len(nonref_data)} nuovo")
+    print(f"Real-data seeds: {len(refine_data)} correggi + "
+          f"{len(nonref_data)} chiudi_o_nuovo")
 
     seed_sets = {
         "operationalized": REFINE_OPERATIONALIZED + refine_data,
