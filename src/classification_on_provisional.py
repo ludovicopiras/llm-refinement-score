@@ -1,3 +1,41 @@
+'''
+classification_on_provisional.py
+
+Goal:
+
+This file trains a logistic regression classifier on the subset of
+dataset_full.parquet for which provisional refinement labels are available.
+
+The task is to predict whether a conversation will require refinement using
+only information available at the opening of the conversation: the first user
+message (u1_text), the first assistant answer (a1_text), and model-safe
+feat__ metadata.
+
+Steps:
+
+-   load_and_merge_data() -> it loads the provisional label obtained in labeling_sbert.py and merges it 
+    with the dataset containg the conversation (merging on "conversation_id").
+
+-   build_model_dataset -> it builds the model-safe dataset using get_model_view(), keeping only u1_text,
+    a1_text, feat__ columns, and label. It excludes u2_text, has_u2, identity columns, and all meta__ columns
+    to avoid leakage.
+
+-   train_logistic_model -> it rains a logistic regression classifier using:
+                                
+                                - separate TF-IDF representations for u1_text and a1_text;
+                                - standardized numeric feat__ variables;
+                                - one-hot encoded categorical feat__ variables.
+
+-   creation of a new dataset "logistic_provisional_prediction.csv" which contains the conversation ids 
+    together with the true and predicted label and the refinement probability.
+
+Important steps in train_logistic_model: During preprocessing, the textual fields u1_text and a1_text
+are vectorized separately using TF-IDF. During grid search, the model selects whether each textual feature
+should be represented using unigrams only or both unigrams and bigrams.
+
+
+'''
+
 from pathlib import Path
 
 import numpy as np
@@ -56,8 +94,6 @@ def load_and_merge_data():
 
     if "conversation_id" not in labels.columns:
         raise ValueError("labels_provisional.csv must contain 'conversation_id'.")
-
-    labels = pd.read_csv(LABELS_PATH, encoding="utf-8-sig")
 
     labels = labels[["conversation_id", "refinement"]].copy()
     labels = labels.rename(columns={"refinement": "label"})
@@ -223,8 +259,8 @@ def train_logistic_model(model_df, ids):
     "preprocess__u1_tf-idf__ngram_range": [(1, 1), (1, 2)], # combinations of 1 word or 2 words
     "preprocess__a1_tf-idf__ngram_range": [(1, 1), (1, 2)],
 
-    "preprocess__u1_tfidf__max_features": [10000], # max number of features to keep
-    "preprocess__a1_tfidf__max_features": [30000],
+    "preprocess__u1_tf-idf__max_features": [10000], # max number of features to keep
+    "preprocess__a1_tf-idf__max_features": [30000],
 
     "clf__C": [0.1, 1.0, 3.0, 10.0],
     "clf__penalty": ["l2"],}
@@ -256,7 +292,8 @@ def train_logistic_model(model_df, ids):
     best_model = grid.best_estimator_
 
     y_pred = best_model.predict(X_test)
-    y_proba = best_model.predict_proba(X_test)[:, 1]
+    positive_idx = list(best_model.classes_).index(POSITIVE_LABEL)
+    y_proba = best_model.predict_proba(X_test)[:, positive_idx]
 
     print("\nTest classification report:")
     print(classification_report(y_test, y_pred, digits=4))
