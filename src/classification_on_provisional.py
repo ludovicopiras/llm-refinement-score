@@ -291,10 +291,13 @@ def train_logistic_model(model_df, ids):
 
     best_model = grid.best_estimator_
 
-    y_pred = best_model.predict(X_test)
     positive_idx = list(best_model.classes_).index(POSITIVE_LABEL)
     y_proba = best_model.predict_proba(X_test)[:, positive_idx]
 
+    threshold = 0.55
+    y_pred = (y_proba >= threshold).astype(int)
+
+    print(f"\nClassification threshold: {threshold}")
     print("\nTest classification report:")
     print(classification_report(y_test, y_pred, digits=4))
 
