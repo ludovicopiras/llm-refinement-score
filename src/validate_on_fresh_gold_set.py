@@ -42,7 +42,7 @@ SCORE_FILES = [
     ("data/processed/sbert_signals.parquet",
      ["axis_score", "u2a1_sim", "u1u2_sim", "combined3"]),
     ("data/processed/sbert_axis_scores.parquet", ["refine_score"]),
-    ("data/processed/nli_scores.parquet", ["nli_score"]),
+    ("data/processed/nli_scores_default.parquet", ["nli_score"]),
 ]
 
 

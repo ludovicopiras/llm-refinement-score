@@ -59,7 +59,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 # --- Config ---
 DATA_PATH = "data/processed/dataset_full.parquet"
-OUT_PATH = "data/processed/nli_scores.parquet"
+OUT_PATH = "data/processed/nli_scores_default.parquet"
 
 # NLI model. Default = base multilingual. To try another, swap the active line.
 #   A) "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"  (default)
