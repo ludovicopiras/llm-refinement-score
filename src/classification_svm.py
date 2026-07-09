@@ -17,7 +17,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.svm import LinearSVC
 
-from train_test_split import load_merge_and_split
+from data_split import load_merge_and_split
 
 # ---------------------------------------------------------------------
 # Paths

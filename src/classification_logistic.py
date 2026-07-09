@@ -54,7 +54,7 @@ from sklearn.model_selection import train_test_split, StratifiedKFold, GridSearc
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-from train_test_split import load_merge_and_split
+from data_split import load_merge_and_split
 
 
 DATA_PATH = Path("data/processed/dataset_full.parquet")
