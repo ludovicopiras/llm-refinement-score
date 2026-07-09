@@ -29,7 +29,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.svm import LinearSVC
 
-from train_test_split import load_merge_and_split
+from data_split import load_merge_and_split
 
 
 # ---------------------------------------------------------------------
@@ -136,7 +136,6 @@ def _build_logistic_grid_search(
                     solver="saga",
                     class_weight="balanced",
                     random_state=random_state,
-                    n_jobs=-1,
                 ),
             ),
         ]
@@ -148,7 +147,7 @@ def _build_logistic_grid_search(
         "preprocess__u1_tf-idf__max_features": [10000],
         "preprocess__a1_tf-idf__max_features": [30000],
         "clf__C": [0.1, 1.0, 3.0, 10.0],
-        "clf__penalty": ["l2"],
+        "clf__l1_ratio":[0] # = penalty = 'l2'
     }
 
     return GridSearchCV(
@@ -156,7 +155,6 @@ def _build_logistic_grid_search(
         param_grid=param_grid,
         scoring=scoring,
         cv=cv,
-        n_jobs=-1,
         verbose=verbose,
         refit=True,
     )
@@ -205,7 +203,6 @@ def _build_svm_grid_search(
         param_grid=param_grid,
         scoring=scoring,
         cv=cv,
-        n_jobs=1,
         verbose=verbose,
         refit=True,
     )
