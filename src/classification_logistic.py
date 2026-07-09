@@ -232,7 +232,7 @@ def train_logistic_model(X_train, X_test, y_train, y_test, ids_train, ids_test):
 def main():
     X_train, X_test, y_train, y_test, ids_train, ids_test = load_merge_and_split(data_path=DATA_PATH,
                                                                              labels_path=LABELS_PATH,
-                                                                             label_col="llm_labels",
+                                                                             label_col="llm_label",
                                                                              test_size=TEST_SIZE,
                                                                              random_state=RANDOM_STATE)
     train_logistic_model(
