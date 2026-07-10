@@ -34,7 +34,7 @@ import sys
 sys.stdout.reconfigure(encoding="utf-8")
 
 # --- File paths (relative to the project root) ---
-GOLD_PATH = "data/processed/gold_set_annotated.csv"
+GOLD_PATH = "data/processed/gold_test.csv"
 DATA_PATH = "data/processed/dataset_full.parquet"
 
 # How many contrast examples to show for the negative categories.
