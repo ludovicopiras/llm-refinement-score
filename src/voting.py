@@ -1,6 +1,6 @@
 from pathlib import Path
 import itertools
-
+import joblib
 import numpy as np
 import pandas as pd
 
@@ -33,11 +33,12 @@ from data_split import load_merge_and_split
 
 RANDOM_STATE = 42
 POSITIVE_LABEL = 1
-XGBOOST_RANDOM_SEARCH_ITER = 50
+XGBOOST_RANDOM_SEARCH_ITER = 20
 
 OUT_PREDICTIONS = Path("data/processed/voting_predictions.csv")
 OUT_OOF_PREDICTIONS = Path("data/processed/voting_oof_predictions.csv")
 OUT_WEIGHTS = Path("data/processed/voting_weights.csv")
+OUT_MODEL = Path("data/processed/soft_voting_ensemble.joblib")
 
 # Metric used to choose soft-voting weights and threshold on OOF TRAIN predictions.
 # Useful options:
@@ -513,7 +514,7 @@ def _weighted_average_probabilities(prob_matrix, weights):
     return prob_matrix @ weights # it gives a final probability for each obs
 
 
-def _generate_weight_grid(n_models, step=0.05):
+def _generate_weight_grid(n_models, step=0.1):
 
     values = np.arange(0.0, 1.0 + 1e-9, step)
     candidates = []
@@ -656,9 +657,11 @@ def train_voting_model(
     threshold_grid=None,
     base_models=None,
     save_predictions=True,
+    save_model=True,
     out_predictions=OUT_PREDICTIONS,
     out_oof_predictions=OUT_OOF_PREDICTIONS,
     out_weights=OUT_WEIGHTS,
+    out_model=OUT_MODEL,
 ):
     
     (
@@ -867,6 +870,23 @@ def train_voting_model(
         }
     )
 
+    model_bundle = {
+    "base_models": final_base_models,
+    "model_names": model_names,
+    "weights": np.asarray(best_weights, dtype=float),
+    "threshold": float(best_threshold),
+    "positive_label": positive_label,
+    "feature_cols": feature_cols,
+    "scoring": scoring,
+    "optimization_metric": optimization_metric,
+    "best_oof_score": float(best_oof_score),
+    "oof_metrics": oof_metrics,
+    "test_metrics": test_metrics,
+    "best_params": {
+        model_name: model.best_params_
+        for model_name, model in final_base_models.items()
+    },}
+
 
     if save_predictions:
         out_predictions = Path(out_predictions)
@@ -885,6 +905,12 @@ def train_voting_model(
         print(f"Saved voting OOF TRAIN predictions to: {out_oof_predictions}")
         print(f"Saved voting weights to: {out_weights}")
 
+    if save_model:
+        out_model = Path(out_model)
+        out_model.parent.mkdir(parents=True, exist_ok=True)
+        joblib.dump(model_bundle, out_model)
+        print(f"Saved fitted soft-voting model to: {out_model}")
+
     print("\nOOF TRAIN metrics:")
     for metric_name, metric_value in oof_metrics.items():
         print(f"{metric_name}: {metric_value:.4f}")
@@ -900,6 +926,7 @@ def train_voting_model(
     print(confusion_matrix(y_test, test_pred))
 
     return {
+
         "base_models": final_base_models,
         "oof_predictions": train_oof_output,
         "test_predictions": test_predictions,
@@ -910,7 +937,72 @@ def train_voting_model(
         "fold_details": pd.DataFrame(fold_details),
         "feature_cols": feature_cols,
         "threshold": best_threshold,
+        "model_bundle": model_bundle,
+        "model_path": Path(out_model) if save_model else None,
     }
+
+
+def load_saved_voting_model(model_path=OUT_MODEL):
+    """
+    Load a fitted soft-voting ensemble saved with joblib.
+    """
+
+    return joblib.load(model_path)
+
+
+def predict_with_saved_voting_model(model_bundle, X_new, return_base_probabilities=True):
+    """
+    Predict refinement probabilities and binary labels with a saved soft-voting ensemble.
+
+    X_new must contain the same raw feature columns used during training,
+    especially u1_text, a1_text, and the feat__ columns saved in feature_cols.
+    """
+
+    feature_cols = model_bundle["feature_cols"]
+    missing_cols = [c for c in feature_cols if c not in X_new.columns]
+
+    if missing_cols:
+        raise ValueError(f"X_new is missing required columns: {missing_cols}")
+
+    X_new = X_new[feature_cols].copy()
+
+    model_names = model_bundle["model_names"]
+    base_models = model_bundle["base_models"]
+    weights = model_bundle["weights"]
+    threshold = model_bundle["threshold"]
+    positive_label = model_bundle.get("positive_label", POSITIVE_LABEL)
+
+    base_probabilities = pd.DataFrame(index=X_new.index)
+
+    for model_name in model_names:
+        base_probabilities[model_name] = _positive_proba(
+            base_models[model_name],
+            X_new,
+            positive_label=positive_label,
+        )
+
+    voting_probability = _weighted_average_probabilities(
+        prob_matrix=base_probabilities[model_names].to_numpy(),
+        weights=weights,
+    )
+
+    output = pd.DataFrame(
+        {
+            "voting_probability": voting_probability,
+            "pred_label": (voting_probability >= threshold).astype(int),
+            "threshold": threshold,
+        },
+        index=X_new.index,
+    )
+
+    if return_base_probabilities:
+        output = pd.concat(
+            [output, base_probabilities.add_prefix("base__")],
+            axis=1,
+        )
+
+    return output
+
 
 def train_voting_from_split_file(split_kwargs=None, **voting_kwargs):
     """
