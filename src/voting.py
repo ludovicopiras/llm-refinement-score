@@ -4,6 +4,7 @@ import itertools
 import numpy as np
 import pandas as pd
 
+from scipy.stats import loguniform, randint, uniform
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.compose import ColumnTransformer
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -20,16 +21,19 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
-from sklearn.model_selection import GridSearchCV, StratifiedKFold
+from sklearn.model_selection import GridSearchCV, StratifiedKFold, RandomizedSearchCV
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.preprocessing import OneHotEncoder, StandardScaler, MinMaxScaler
 from sklearn.svm import LinearSVC
+from sklearn.naive_bayes import ComplementNB, MultinomialNB
+from xgboost import XGBClassifier
 
 from data_split import load_merge_and_split
 
 
 RANDOM_STATE = 42
 POSITIVE_LABEL = 1
+XGBOOST_RANDOM_SEARCH_ITER = 50
 
 OUT_PREDICTIONS = Path("data/processed/voting_predictions.csv")
 OUT_OOF_PREDICTIONS = Path("data/processed/voting_oof_predictions.csv")
@@ -121,6 +125,46 @@ def _build_preprocessor(X):
             (
                 "num",
                 StandardScaler(),
+                numeric_cols,
+            ),
+            (
+                "cat",
+                OneHotEncoder(handle_unknown="ignore"),
+                categorical_cols,
+            ),
+        ],
+        remainder="drop",
+    )
+
+
+def _build_naive_bayes_preprocessor(X):
+    numeric_cols, categorical_cols = _split_feature_types(X)
+
+    return ColumnTransformer(
+        transformers=[
+            (
+                "u1_tf-idf",
+                TfidfVectorizer(
+                    lowercase=True,
+                    strip_accents="unicode",
+                    min_df=2,
+                    max_df=0.95,
+                ),
+                "u1_text",
+            ),
+            (
+                "a1_tf-idf",
+                TfidfVectorizer(
+                    lowercase=True,
+                    strip_accents="unicode",
+                    min_df=2,
+                    max_df=0.95,
+                ),
+                "a1_text",
+            ),
+            (
+                "num",
+                MinMaxScaler(),
                 numeric_cols,
             ),
             (
@@ -226,6 +270,135 @@ def _build_svm_grid_search(
     )
 
 
+def _build_naive_bayes_grid_search(
+    X,
+    cv,
+    scoring="average_precision",
+    random_state=RANDOM_STATE,
+    verbose=0,
+):
+    """
+    Naive Bayes configuration searched with GridSearchCV.
+    """
+
+    pipeline = Pipeline(
+        steps=[
+            (
+                "preprocessor",
+                _build_naive_bayes_preprocessor(X),
+            ),
+            (
+                "classifier",
+                MultinomialNB(),
+            ),
+        ]
+    )
+
+    alpha_values = [
+        0.01,
+        0.05,
+        0.1,
+        0.5,
+        1.0,
+        2.0,
+        5.0,
+        10.0,
+    ]
+
+    text_param_grid = {
+        "preprocessor__u1_tf-idf__ngram_range": [(1, 1), (1, 2)],
+        "preprocessor__a1_tf-idf__ngram_range": [(1, 1), (1, 2)],
+        "preprocessor__u1_tf-idf__max_features": [10000],
+        "preprocessor__a1_tf-idf__max_features": [30000],
+    }
+
+    param_grid = [
+        {
+            **text_param_grid,
+            "classifier": [
+                MultinomialNB(),
+            ],
+            "classifier__alpha": alpha_values,
+        },
+        {
+            **text_param_grid,
+            "classifier": [
+                ComplementNB(),
+            ],
+            "classifier__alpha": alpha_values,
+            "classifier__norm": [
+                False,
+                True,
+            ],
+        },
+    ]
+
+    return GridSearchCV(
+        estimator=pipeline,
+        param_grid=param_grid,
+        scoring=scoring,
+        cv=cv,
+        verbose=verbose,
+        refit=True,
+    )
+
+
+def _build_xgboost_randomized_search(
+    X,
+    cv,
+    scoring="average_precision",
+    random_state=RANDOM_STATE,
+    verbose=0,
+):
+    """
+    XGBoost configuration searched with RandomizedSearchCV.
+    """
+
+    pipe = Pipeline(
+        steps=[
+            ("preprocess", _build_preprocessor(X)),
+            (
+                "clf",
+                XGBClassifier(
+                    objective="binary:logistic",
+                    eval_metric="logloss",
+                    tree_method="hist",
+                    random_state=random_state,
+                ),
+            ),
+        ]
+    )
+
+    param_distributions = {
+        "preprocess__u1_tf-idf__ngram_range": [(1, 1), (1, 2)],
+        "preprocess__a1_tf-idf__ngram_range": [(1, 1), (1, 2)],
+        "preprocess__u1_tf-idf__max_features": [10000],
+        "preprocess__a1_tf-idf__max_features": [30000],
+        "clf__n_estimators": randint(150, 900),
+        "clf__learning_rate": loguniform(0.01, 0.1),
+        "clf__max_depth": randint(2, 7),
+        "clf__min_child_weight": randint(1, 12),
+        "clf__subsample": uniform(0.4, 0.6),
+        "clf__colsample_bytree": uniform(0.25, 0.75),
+        "clf__reg_alpha": loguniform(0.1, 2.0),
+        "clf__reg_lambda": loguniform(0.1, 20.0),
+    }
+
+    return RandomizedSearchCV(
+        estimator=pipe,
+        param_distributions=param_distributions,
+        n_iter=XGBOOST_RANDOM_SEARCH_ITER,
+        scoring=scoring,
+        cv=cv,
+        random_state=random_state,
+        verbose=verbose,
+        refit=True,
+        n_jobs=1,
+    )
+
+
+
+
 def _default_base_models():
     """
     Return the default base models used by soft voting.
@@ -243,6 +416,8 @@ def _default_base_models():
     return {
         "logistic": _build_logistic_grid_search,
         "svm": _build_svm_grid_search,
+        "naive_bayes": _build_naive_bayes_grid_search,
+        "xgboost": _build_xgboost_randomized_search,
     }
 
 
