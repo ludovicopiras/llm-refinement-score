@@ -42,6 +42,7 @@ from data_split import load_merge_and_split
 RANDOM_STATE = 42
 POSITIVE_LABEL = 1
 OUT_PREDICTIONS = Path("data/processed/stacking_predictions.csv")
+OUT_METRICS = Path("data/processed/stacking_test_metrics.csv")
 XGBOOST_RANDOM_SEARCH_ITER = 50
 
 
@@ -514,6 +515,7 @@ def train_stacking_model(
     meta_model=None,
     save_predictions=True,
     out_predictions=OUT_PREDICTIONS,
+    out_metrics=OUT_METRICS,
 ):
     """
     Train a stacked classifier from the split produced by train_test_split.py.
@@ -651,6 +653,14 @@ def train_stacking_model(
         positive_label=positive_label,
     )
     metrics, y_pred = _compute_metrics(y_test, test_meta_proba, threshold)
+    test_metrics = pd.DataFrame(
+        [
+            {
+                "split": "test",
+                **metrics,
+            }
+        ]
+    )
 
     train_oof_output = pd.DataFrame(
         {
@@ -688,6 +698,11 @@ def train_stacking_model(
         test_predictions.to_csv(out_predictions, index=False, encoding="utf-8-sig")
         print(f"\nSaved stacking TEST predictions to: {out_predictions}")
 
+        out_metrics = Path(out_metrics)
+        out_metrics.parent.mkdir(parents=True, exist_ok=True)
+        test_metrics.to_csv(out_metrics, index=False, encoding="utf-8-sig")
+        print(f"Saved stacking TEST metrics to: {out_metrics}")
+
     print("\nFinal TEST metrics:")
     for metric_name, metric_value in metrics.items():
         print(f"{metric_name}: {metric_value:.4f}")
@@ -697,6 +712,7 @@ def train_stacking_model(
         "meta_model": meta_model,
         "oof_predictions": train_oof_output,
         "test_predictions": test_predictions,
+        "test_metrics": test_metrics,
         "metrics": metrics,
         "fold_details": pd.DataFrame(fold_details),
         "feature_cols": feature_cols,
