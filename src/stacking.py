@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from scipy.stats import loguniform, randint, uniform
+from sklearn.base import clone
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.compose import ColumnTransformer
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -476,6 +477,21 @@ def _find_best_f1_threshold(y_true, y_proba):
     return float(thresholds[best_idx]), float(f1_scores[best_idx])
 
 
+def _meta_model_oof_proba(meta_model, X_meta, y, cv, positive_label=POSITIVE_LABEL):
+    oof_proba = np.zeros(len(X_meta), dtype=float)
+
+    for fit_idx, holdout_idx in cv.split(X_meta, y):
+        fold_meta_model = clone(meta_model)
+        fold_meta_model.fit(X_meta.iloc[fit_idx], y.iloc[fit_idx])
+        oof_proba[holdout_idx] = _positive_proba(
+            fold_meta_model,
+            X_meta.iloc[holdout_idx],
+            positive_label=positive_label,
+        )
+
+    return oof_proba
+
+
 def _normalize_split(X_train, X_test, y_train, y_test, ids_train=None, ids_test=None):
     X_train = X_train.copy().reset_index(drop=True)
     X_test = X_test.copy().reset_index(drop=True)
@@ -613,11 +629,18 @@ def train_stacking_model(
 
         oof_predictions[model_name] = oof_proba
 
-    print("\nTraining meta-model on out-of-fold TRAIN probabilities")
-    meta_model.fit(oof_predictions, y_train)
-    oof_stacking_proba = _positive_proba(
+    print("\nSelecting threshold with out-of-fold meta-model probabilities")
+    meta_cv = _make_stratified_cv(
+        y_train,
+        outer_splits,
+        random_state + 10_000,
+        "Meta-model CV",
+    )
+    oof_stacking_proba = _meta_model_oof_proba(
         meta_model,
         oof_predictions,
+        y_train,
+        meta_cv,
         positive_label=positive_label,
     )
     best_threshold, best_oof_f1 = _find_best_f1_threshold(
@@ -630,6 +653,9 @@ def train_stacking_model(
 
     if threshold is None:
         threshold = best_threshold
+
+    print("\nTraining final meta-model on out-of-fold TRAIN probabilities")
+    meta_model.fit(oof_predictions, y_train)
 
     for model_name, model_builder in base_models.items():
         full_inner_cv = _make_stratified_cv(
