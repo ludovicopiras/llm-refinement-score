@@ -1,7 +1,7 @@
 """
 Stacking classifier for the refinement task.
 
-train_test_split.py owns the data loading, anti-leakage filtering, and the
+data.py owns the data loading, anti-leakage filtering, and the
 train/test split. This module starts from those split outputs:
 X_train, X_test, y_train, y_test, ids_train, ids_test.
 """
