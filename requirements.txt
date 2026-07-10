@@ -20,7 +20,10 @@ lingua-language-detector
 
 # --- Phase 2 (SBERT / NLI labeling) ---
 scikit-learn
-xgboost
 sentence-transformers
 transformers
 torch
+
+# --- Phase 3 (model training / evaluation) ---
+xgboost>=2.0
+

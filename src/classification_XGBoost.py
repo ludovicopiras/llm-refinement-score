@@ -28,6 +28,7 @@ TEST_SIZE = 0.20
 POSITIVE_LABEL = 1
 THRESHOLD = 0.5
 XGBOOST_RANDOM_SEARCH_ITER = 50
+XGBOOST_DEVICE = "cuda"
 OUT_PREDICTIONS = Path("data/processed/xgboost_predictions.csv")
 
 
@@ -92,6 +93,7 @@ def train_xgboost_model(X_train, X_test, y_train, y_test, ids_train, ids_test):
                     objective="binary:logistic",
                     eval_metric="logloss",
                     tree_method="hist",
+                    device=XGBOOST_DEVICE,
                     random_state=RANDOM_STATE,
                     n_jobs=1,
                 ),

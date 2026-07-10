@@ -7,6 +7,7 @@ X_train, X_test, y_train, y_test, ids_train, ids_test.
 """
 
 from pathlib import Path
+import pickle
 
 import numpy as np
 import pandas as pd
@@ -43,7 +44,10 @@ RANDOM_STATE = 42
 POSITIVE_LABEL = 1
 OUT_PREDICTIONS = Path("data/processed/stacking_predictions.csv")
 OUT_METRICS = Path("data/processed/stacking_test_metrics.csv")
+OUT_BASE_MODELS = Path("data/processed/stacking_base_models.pkl")
+OUT_META_MODEL = Path("data/processed/stacking_meta_model.pkl")
 XGBOOST_RANDOM_SEARCH_ITER = 50
+XGBOOST_DEVICE = "cuda"
 
 
 def _feature_columns(X):
@@ -346,6 +350,7 @@ def _build_xgboost_randomized_search(
                     objective="binary:logistic",
                     eval_metric="logloss",
                     tree_method="hist",
+                    device=XGBOOST_DEVICE,
                     random_state=random_state,
                 ),
             ),
@@ -514,8 +519,11 @@ def train_stacking_model(
     base_models=None,
     meta_model=None,
     save_predictions=True,
+    save_models=True,
     out_predictions=OUT_PREDICTIONS,
     out_metrics=OUT_METRICS,
+    out_base_models=OUT_BASE_MODELS,
+    out_meta_model=OUT_META_MODEL,
 ):
     """
     Train a stacked classifier from the split produced by train_test_split.py.
@@ -703,6 +711,40 @@ def train_stacking_model(
         test_metrics.to_csv(out_metrics, index=False, encoding="utf-8-sig")
         print(f"Saved stacking TEST metrics to: {out_metrics}")
 
+    if save_models:
+        base_model_names = list(test_base_predictions.columns)
+
+        out_base_models = Path(out_base_models)
+        out_base_models.parent.mkdir(parents=True, exist_ok=True)
+        with out_base_models.open("wb") as f:
+            pickle.dump(
+                {
+                    "base_models": final_base_models,
+                    "base_model_names": base_model_names,
+                    "feature_cols": feature_cols,
+                    "positive_label": positive_label,
+                    "xgboost_device": XGBOOST_DEVICE,
+                },
+                f,
+            )
+        print(f"Saved final stacking base models to: {out_base_models}")
+
+        out_meta_model = Path(out_meta_model)
+        out_meta_model.parent.mkdir(parents=True, exist_ok=True)
+        with out_meta_model.open("wb") as f:
+            pickle.dump(
+                {
+                    "meta_model": meta_model,
+                    "base_model_names": base_model_names,
+                    "threshold": threshold,
+                    "best_threshold": best_threshold,
+                    "best_oof_f1": best_oof_f1,
+                    "positive_label": positive_label,
+                },
+                f,
+            )
+        print(f"Saved final stacking meta-model to: {out_meta_model}")
+
     print("\nFinal TEST metrics:")
     for metric_name, metric_value in metrics.items():
         print(f"{metric_name}: {metric_value:.4f}")
@@ -719,6 +761,8 @@ def train_stacking_model(
         "threshold": threshold,
         "best_threshold": best_threshold,
         "best_oof_f1": best_oof_f1,
+        "out_base_models": Path(out_base_models),
+        "out_meta_model": Path(out_meta_model),
     }
 
 
