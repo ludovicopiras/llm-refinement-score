@@ -651,7 +651,7 @@ def train_voting_model(
     inner_splits=5,
     random_state=RANDOM_STATE,
     positive_label=POSITIVE_LABEL,
-    scoring="f1",
+    scoring="average_precision",
     optimization_metric=OPTIMIZATION_METRIC,
     weight_step=0.05,
     threshold_grid=None,
