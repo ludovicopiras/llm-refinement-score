@@ -18,11 +18,13 @@ pyarrow
 langdetect
 lingua-language-detector
 
-# --- Phase 2 (SBERT / NLI labeling) ---
+# --- Phase 2 ---
 scikit-learn
 sentence-transformers
 transformers
 torch
+snorkel==0.10.0
+
 
 # --- Phase 3 (model training / evaluation) ---
 xgboost>=2.0

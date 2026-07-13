@@ -1,39 +1,20 @@
 """
-labeling_nli_snorkel.py
+Zero-shot NLI labeling function (Yin et al. 2019).
 
-Scopo
------
-Seconda labeling function della pipeline Snorkel: score NLI zero-shot per ogni
-conversazione, con la configurazione selezionata sul dev tra 42 candidate.
+Scores each U2 by how strongly it entails the hypothesis that the previous
+answer was inadequate. P(entailment) is renormalized against P(contradiction),
+ignoring neutral, giving a score in [0, 1].
 
-Configurazione congelata (vincitrice sul dev, AUC ~0.75)
--------------------------------------------------------
-- modello:  Jiva/xlm-roberta-large-it-mnli  (NLI mirato sull'italiano)
-- premessa: solo U2  (il contesto A1 non aiuta: u2_only batte a1_u2 sul dev)
-- ipotesi:  "La risposta precedente è sbagliata o incompleta."
-Selezione documentata: notebook di esplorazione delle 42 configurazioni.
-La premessa/ipotesi/modello sono state scelte sul DEV (gold_fresh); la stima
-finale non distorta va fatta sul TEST gold, toccato una volta sola.
+Configuration selected on the dev set among 42 candidates:
+xlm-roberta-large-it-mnli, U2-only premise, hypothesis
+"La risposta precedente è sbagliata o incompleta".
 
-Metodo (Yin et al. 2019): P(entailment) rinormalizzato contro P(contradiction),
-ignorando neutral -> score in [0,1]. Gli indici entailment/contradiction sono
-letti dalla config del modello (NON hard-coded): xlm-roberta-large-it-mnli ha
-id2label {0:neutral, 1:entailment, 2:contradiction}, ordine diverso dai modelli
-MoritzLaurer, ma il codice lo gestisce automaticamente.
-
-ATTENZIONE — costo computazionale
----------------------------------
-xlm-roberta-large e' pesante: su CPU (es. 8 GB RAM) e' molto lento. Va eseguito
-su GPU (Colab T4). Lo score prodotto e' deterministico dato il modello (sola
-inferenza, nessun training), quindi CPU e GPU danno risultati praticamente
-identici a meno di differenze float alla ~6a cifra, invisibili dopo la
-binarizzazione. L'output e' un artefatto versionato: chi non ha GPU lo legge
-dal file, non lo rigenera.
+Requires a GPU: xlm-roberta-large is very slow on CPU.
 
 Input:  data/processed/dataset_full.parquet
 Output: data/processed/nli_scores_snorkel.parquet  (conversation_id, nli_score)
 
-Esecuzione (GPU consigliata):
+Run from the project root:
     python src/labeling_nli_snorkel.py
 """
 
@@ -48,39 +29,40 @@ from transformers import AutoTokenizer, AutoModelForSequenceClassification
 sys.stdout.reconfigure(encoding="utf-8")
 
 # ---------------------------------------------------------------------------
-# CONFIG CONGELATA
+# FROZEN CONFIG
 # ---------------------------------------------------------------------------
 DATA_PATH = os.environ.get("NLI_DATA_PATH", "data/processed/dataset_full.parquet")
 OUT_PATH = os.environ.get("NLI_OUT_PATH", "data/processed/nli_scores_snorkel.parquet")
 
 MODEL_NAME = "Jiva/xlm-roberta-large-it-mnli"
 HYPOTHESIS = "La risposta precedente è sbagliata o incompleta."
-U2_CHARS = 600          # troncamento U2 (premessa = solo U2)
-BATCH_SIZE = 16         # abbassa a 8 se la GPU va out-of-memory
+U2_CHARS = 600          # U2 truncation (premise = U2 only)
+BATCH_SIZE = 16         # lower to 8 if the GPU runs out of memory
 
 
 def build_premise(u2_text: str) -> str:
-    """Premessa = solo U2 (configurazione u2_only)."""
+    """Premise = U2 only (u2_only configuration)."""
     return f"Messaggio dell'utente: {str(u2_text)[:U2_CHARS]}"
 
 
 def main():
     if not os.path.exists(DATA_PATH):
         raise SystemExit(
-            f"Input non trovato: {DATA_PATH}\n"
-            "Lancia dalla root del progetto o imposta NLI_DATA_PATH."
+            f"Input not found: {DATA_PATH}\n"
+            "Run from the project root or set NLI_DATA_PATH."
         )
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     if device == "cpu":
-        print("[avviso] GPU non disponibile: xlm-roberta-large su CPU e' MOLTO "
-              "lento. Consigliato eseguire su Colab T4.")
+        print("[warning] No GPU available: xlm-roberta-large is VERY slow on "
+              "CPU. Running on a GPU is strongly recommended.")
 
-    print(f"Carico il modello: {MODEL_NAME}")
+    print(f"Loading model: {MODEL_NAME}")
     tok = AutoTokenizer.from_pretrained(MODEL_NAME)
     mdl = AutoModelForSequenceClassification.from_pretrained(MODEL_NAME).to(device).eval()
 
-    # Indici letti dalla config (NON hard-coded): robusto all'ordine delle label.
+    # Label indices read from the model config, not hard-coded: robust to models
+    # that order entailment/neutral/contradiction differently.
     l2i = {v.lower(): k for k, v in mdl.config.id2label.items()}
     ent_idx, con_idx = l2i["entailment"], l2i["contradiction"]
     print(f"id2label: {mdl.config.id2label}  ->  ent={ent_idx}, con={con_idx}")
@@ -88,7 +70,7 @@ def main():
     full = pd.read_parquet(DATA_PATH, columns=["conversation_id", "has_u2", "u2_text"])
     full = full[full["has_u2"]].copy().reset_index(drop=True)
     premises = [build_premise(t) for t in full["u2_text"]]
-    print(f"Conversazioni da scorare: {len(premises)}")
+    print(f"Conversations to score: {len(premises)}")
 
     scores = np.zeros(len(premises))
     with torch.no_grad():
@@ -109,9 +91,9 @@ def main():
     })
     os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
     out.to_parquet(OUT_PATH, index=False)
-    print(f"\nSalvato -> {OUT_PATH}")
+    print(f"\nSaved -> {OUT_PATH}")
     print(f"nli_score: min={scores.min():.3f} max={scores.max():.3f} "
-          f"media={scores.mean():.3f} std={scores.std():.3f}")
+          f"mean={scores.mean():.3f} std={scores.std():.3f}")
 
 
 if __name__ == "__main__":

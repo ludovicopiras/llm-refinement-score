@@ -1,38 +1,14 @@
 """
-labeling_sbert_snorkel.py
+Semantic axis labeling function (SemAxis, An et al. 2018).
 
-Scopo
------
-Costruisce l'asse semantico refinement <-> non-refinement (SemAxis, An et al.
-2018) e proietta ogni U2 su di esso, producendo un axis_score per conversazione.
-Questo score sara' usato come UNA delle labeling function nella pipeline Snorkel
-(vedi labeling_functions_snorkel.py).
+Builds a refinement <-> non-refinement axis from a-priori anchor phrases using
+Sentence-BERT embeddings, then projects each U2 onto it to produce an axis_score.
 
-Scelta metodologica (importante)
---------------------------------
-L'asse e' costruito ESCLUSIVAMENTE da frasi-ancora definite a priori. NON usa i
-U2 del gold set come semi. Questo evita ogni contaminazione: il dev e il test
-gold restano giudici completamente indipendenti dell'asse.
-(In un secondo momento sara' possibile arricchire il polo refinement con semi
-reali presi da un mini gold set SEPARATO, disgiunto da dev e test.)
+Input:  data/processed/dataset_full.parquet
+Output: data/processed/sbert_axis_snorkel.parquet  (conversation_id, axis_score)
 
-Tecnica: Transformer (Vaswani 2017) -> Sentence-BERT (Reimers & Gurevych 2019)
--> SemAxis (An et al. 2018), adattato da parole a frasi/messaggi.
-
-Input
------
-- dataset_full.parquet  (colonne: conversation_id, has_u2, u2_text)
-
-Output
-------
-- sbert_axis_snorkel.parquet  (conversation_id, axis_score)
-
-Esecuzione (locale, dalla root del progetto)
---------------------------------------------
+Run from the project root:
     python src/labeling_sbert_snorkel.py
-
-I percorsi sono relativi alla root del progetto; se lanci da altrove, modifica
-DATA_PATH e OUT_PATH qui sotto oppure passali come variabili d'ambiente.
 """
 
 import os
@@ -42,46 +18,46 @@ import numpy as np
 import pandas as pd
 from sentence_transformers import SentenceTransformer
 
-# Output UTF-8 (evita crash su console Windows cp1252 con gli accenti).
+# UTF-8 output (prevents crashes on Windows cp1252 consoles with accented chars).
 sys.stdout.reconfigure(encoding="utf-8")
 
 # ---------------------------------------------------------------------------
-# CONFIG (path relativi alla root del progetto; override via variabili d'ambiente)
+# CONFIG (paths relative to the project root; override via env variables)
 # ---------------------------------------------------------------------------
 DATA_PATH = os.environ.get("SBERT_DATA_PATH", "data/processed/dataset_full.parquet")
 OUT_PATH = os.environ.get("SBERT_OUT_PATH", "data/processed/sbert_axis_snorkel.parquet")
 
-# Modello leggero multilingue (scelta validata; il modello pesante non dava
-# guadagni reali). Fissato per nome cosi' e' identico in locale e su Colab.
+# Lightweight multilingual model: validated choice, the larger model gave no
+# real gains. Pinned by name so it is identical locally and on Colab.
 MODEL_NAME = "paraphrase-multilingual-MiniLM-L12-v2"
 
 BATCH_SIZE = 64
 
 # ---------------------------------------------------------------------------
-# SEMI: solo frasi-ancora definite a priori (nessun seme dal gold)
+# ANCHOR PHRASES: defined a priori, no seeds taken from the gold set
 # ---------------------------------------------------------------------------
 REFINE_OPERATIONALIZED = [
-    # Correzione esplicita / errore.
+    # Explicit correction / error.
     "no, non è quello che intendevo", "non è corretto", "hai sbagliato",
     "intendevo un'altra cosa", "no, that's not what I meant", "that's wrong",
     "that's not what I asked",
-    # Richiesta di rifare / riscrivere / riformattare.
+    # Request to redo / rewrite / reformat.
     "rifallo", "riscrivilo meglio", "correggi questo", "redo it",
     "riformatta", "formatta meglio", "riscrivi in un altro modo",
-    # Incompletezza / interruzione.
+    # Incompleteness / interruption.
     "manca una parte", "ti sei fermato troppo presto",
     "non hai risposto alla domanda", "non hai finito", "you missed something",
     "you stopped too early", "fermati", "no aspetta", "aspetta un attimo",
-    # Richiesta di maggior rigore / completezza.
+    # Request for more rigour / completeness.
     "fammi vedere tutti i passaggi", "spiega meglio nel dettaglio",
     "sii più preciso",
-    # Segnalazione di problema fattuale.
+    # Factual problem reported.
     "questo non funziona, controlla l'errore",
     "il risultato è sbagliato, ricontrolla",
     "c'è un errore", "qui c'è un errore", "hai fatto un errore",
-    # Dubbio / messa in discussione.
+    # Doubt / challenge.
     "sei sicuro?", "sei sicuro di questo?", "non sono sicuro sia giusto",
-    # Richieste di chiarimento / incomprensione.
+    # Clarification requests / misunderstanding.
     "cosa intendi?", "non ho capito", "non hai capito",
     "puoi spiegare meglio?", "what do you mean?", "I don't understand",
 ]
@@ -93,22 +69,19 @@ NONREFINE_SEEDS = [
 ]
 
 
-# ---------------------------------------------------------------------------
-# Funzioni
-# ---------------------------------------------------------------------------
 def normalize(vectors):
-    """L2-normalizza ogni riga (vettore unitario)."""
+    """L2-normalize each row (unit vector)."""
     norms = np.linalg.norm(vectors, axis=1, keepdims=True)
     norms[norms == 0] = 1.0
     return vectors / norms
 
 
 def build_axis(model, refine_seeds, nonref_seeds):
-    """Costruisce il vettore-asse unitario dai due poli di semi.
+    """Build the unit axis vector from the two anchor poles.
 
-    axis = centroide(refine) - centroide(nonref), poi normalizzato.
-    Un U2 proiettato su questo asse ha score > 0 se pende verso il polo
-    refinement, < 0 verso il polo non-refinement.
+    axis = centroid(refine) - centroid(nonref), then normalized.
+    A U2 projected onto this axis scores > 0 if it leans toward the refinement
+    pole, < 0 toward the non-refinement pole.
     """
     refine_vecs = normalize(model.encode(refine_seeds))
     nonref_vecs = normalize(model.encode(nonref_seeds))
@@ -119,30 +92,30 @@ def build_axis(model, refine_seeds, nonref_seeds):
 def main():
     if not os.path.exists(DATA_PATH):
         raise SystemExit(
-            f"Input non trovato: {DATA_PATH}\n"
-            "Lancia dalla root del progetto o imposta SBERT_DATA_PATH."
+            f"Input not found: {DATA_PATH}\n"
+            "Run from the project root or set SBERT_DATA_PATH."
         )
 
-    print(f"Carico il modello: {MODEL_NAME}")
+    print(f"Loading model: {MODEL_NAME}")
     model = SentenceTransformer(MODEL_NAME)
 
     full = pd.read_parquet(
         DATA_PATH, columns=["conversation_id", "has_u2", "u2_text"]
     )
     full = full[full["has_u2"]].copy().reset_index(drop=True)
-    print(f"Conversazioni con U2: {len(full)}")
+    print(f"Conversations with U2: {len(full)}")
 
-    print(f"Costruisco l'asse ({len(REFINE_OPERATIONALIZED)} semi refinement, "
-          f"{len(NONREFINE_SEEDS)} semi non-refinement)...")
+    print(f"Building the axis ({len(REFINE_OPERATIONALIZED)} refinement anchors, "
+          f"{len(NONREFINE_SEEDS)} non-refinement anchors)...")
     axis = build_axis(model, REFINE_OPERATIONALIZED, NONREFINE_SEEDS)
 
-    print(f"Embedding di {len(full)} messaggi U2...")
+    print(f"Embedding {len(full)} U2 messages...")
     u2_vecs = normalize(
         model.encode(full["u2_text"].tolist(),
                      show_progress_bar=True, batch_size=BATCH_SIZE)
     )
 
-    # Proiezione sull'asse: prodotto scalare tra U2 normalizzato e asse unitario.
+    # Projection onto the axis: dot product between normalized U2 and unit axis.
     axis_score = u2_vecs @ axis
 
     out = pd.DataFrame({
@@ -152,10 +125,10 @@ def main():
 
     os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
     out.to_parquet(OUT_PATH, index=False)
-    print(f"\nSalvato -> {OUT_PATH}")
+    print(f"\nSaved -> {OUT_PATH}")
     print(f"axis_score: min={axis_score.min():.3f}  max={axis_score.max():.3f}  "
-          f"media={axis_score.mean():.3f}  std={axis_score.std():.3f}")
-    print("Fatto. La soglia di binarizzazione sara' scelta sul dev in "
+          f"mean={axis_score.mean():.3f}  std={axis_score.std():.3f}")
+    print("Done. The binarization threshold is applied in "
           "labeling_functions_snorkel.py.")
 
 
