@@ -2,6 +2,8 @@
 
 Given the opening turn of a conversation (first user prompt `U1` + first assistant answer `A1`), predict whether the user will refine, clarify, or correct in the next message (`U2`). This is a binary classification task; the predicted probability is a "refinement score" — an estimate of how likely an answer is to need a follow-up. The framing is inspired by the scorer/cascade idea of FrugalGPT (Chen et al., 2023).
 
+**My contribution:** I built the dataset pipeline (export parser, dataset builder, EDA), the LLM labelling script and the three-annotator gold-set validation (Fleiss' kappa), and maintained the codebook and project documentation.
+
 The dataset merges personal ChatGPT exports from multiple team members, so it reflects several conversational styles rather than a single account.
 
 ## Pipeline
